@@ -41,12 +41,15 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(conte
             val totalMs = usage.values.sumOf { it.totalTimeInForeground.coerceAtLeast(0L) }
             val minutes = (totalMs / 60000L).coerceIn(0L, 1440L).toInt()
             val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
-            send("/devices/heartbeat", "POST", key, JSONObject())
+            val heartbeat = send("/devices/heartbeat", "POST", key, JSONObject())
+            if (heartbeat == 401) return deactivateRevokedDevice(prefs)
+            if (heartbeat !in 200..299) return if (heartbeat >= 500) ListenableWorker.Result.retry() else ListenableWorker.Result.failure()
             val policy = getPolicy(key)
             val dailyLimit = policy.optJSONObject("policy")?.optInt("daily_limit_minutes", 120) ?: 120
             if (minutes >= dailyLimit) notifyLimitReached(date, minutes, dailyLimit)
             val response = send("/devices/usage-report", "POST", key,
                 JSONObject().put("reportDate", date).put("totalMinutes", minutes))
+            if (response == 401) return deactivateRevokedDevice(prefs)
             if (response in 200..299) ListenableWorker.Result.success() else if (response >= 500) ListenableWorker.Result.retry() else ListenableWorker.Result.failure()
         } catch (_: Exception) {
             ListenableWorker.Result.retry()
@@ -131,6 +134,11 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(conte
         } catch (_: SecurityException) {
             // Notifications may be disabled by the device user.
         }
+    }
+
+    private fun deactivateRevokedDevice(prefs: android.content.SharedPreferences): ListenableWorker.Result {
+        prefs.edit().putBoolean("paired", false).putBoolean("usage_sync_enabled", false).apply()
+        return ListenableWorker.Result.success()
     }
 
 }
