@@ -1,0 +1,31 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: family_guardian
+      POSTGRES_USER: family_guardian
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - family_guardian_pg:/var/lib/postgresql/data
+      - ./api/sql/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U family_guardian -d family_guardian"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  api:
+    build: ./api
+    restart: unless-stopped
+    environment:
+      PORT: 4000
+      DATABASE_URL: postgres://family_guardian:${DB_PASSWORD}@db:5432/family_guardian
+      DATABASE_SSL: "false"
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "4000:4000"
+volumes:
+  family_guardian_pg:
