@@ -48,10 +48,12 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Validate API source
         run: node --check api/src/server.js
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - name: Wait for PostgreSQL
         run: |
           for attempt in {1..30}; do
-            if docker exec "$(docker ps -q --filter ancestor=postgres:16 | head -n 1)" pg_isready -U family_guardian -d family_guardian; then exit 0; fi
+            if pg_isready -h localhost -p 5432 -U family_guardian; then exit 0; fi
             sleep 2
           done
           exit 1
