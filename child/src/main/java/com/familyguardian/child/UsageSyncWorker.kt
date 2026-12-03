@@ -165,6 +165,10 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(conte
 
     private fun notifyLimitReached(date: String, used: Int, limit: Int) {
         val prefs = getApplicationContext().getSharedPreferences("device_identity", Context.MODE_PRIVATE)
+        // Re-check consent at the notification boundary: the user may have opted out
+        // after the worker fetched policy but before it reached this method.
+        if (!prefs.getBoolean("paired", false) || !prefs.getBoolean("usage_sync_enabled", false)) return
+        if (limit <= 0 || used < limit) return
         if (prefs.getString("limit_notified_date", null) == date) return
         val manager = getApplicationContext().getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channelId = "family_guardian_usage"
