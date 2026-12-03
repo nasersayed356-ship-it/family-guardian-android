@@ -1,0 +1,37 @@
+name: Build Android APKs
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      API_BASE_URL: ${{ vars.API_BASE_URL || 'https://example.invalid' }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build parent and child APKs
+        run: gradle --no-daemon "-PAPI_BASE_URL=$API_BASE_URL" :parent:assembleDebug :child:assembleDebug
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: family-guardian-debug-apks
+          path: |
+            parent/build/outputs/apk/debug/*.apk
+            child/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
