@@ -7,6 +7,7 @@ import android.os.Process
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.work.Worker
+import androidx.work.ListenableWorker
 import androidx.work.WorkerParameters
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -20,8 +21,8 @@ import javax.crypto.spec.GCMParameterSpec
 import java.security.KeyStore
 
 class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
-    override fun doWork(): Result {
-        val prefs = applicationContext.getSharedPreferences("device_identity", Context.MODE_PRIVATE)
+    override fun doWork(): ListenableWorker.Result {
+        val prefs = getApplicationContext().getSharedPreferences("device_identity", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("paired", false)) return Result.success()
         val key = try { readDeviceKey(prefs) } catch (_: Exception) { return Result.failure() }
         if (!hasUsageAccess()) return Result.success()
