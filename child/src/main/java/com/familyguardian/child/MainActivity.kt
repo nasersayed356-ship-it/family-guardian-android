@@ -30,7 +30,42 @@ class MainActivity:Activity(){private val io=Executors.newSingleThreadExecutor()
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);val paired=getSharedPreferences("device_identity",0).getBoolean("paired",false);val box=LinearLayout(this).apply{orientation=1;gravity=Gravity.CENTER_HORIZONTAL;setPadding(32,42,32,32)};box.addView(TextView(this).apply{text="أمان العائلة\nربط هاتف الطفل";textSize=25f;gravity=Gravity.CENTER});box.addView(TextView(this).apply{text="يتم الربط برمز مؤقت ينشئه ولي الأمر. الرمز صالح لعشر دقائق ولمرة واحدة.";textSize=15f;setPadding(0,22,0,16)});code=EditText(this).apply{hint="رمز الربط";gravity=Gravity.CENTER;isSingleLine=true;isEnabled=!paired};box.addView(code);pairButton=Button(this).apply{text=if(paired)"الجهاز مرتبط بالفعل" else "ربط الجهاز";isEnabled=!paired;setOnClickListener{pair()}};box.addView(pairButton);box.addView(TextView(this).apply{text="المزامنة اختيارية ولا تبدأ إلا بعد ربط الجهاز ومنح إذن إحصاءات الاستخدام. تُرسل إجمالي دقائق الاستخدام فقط، ولا تُرسل أسماء التطبيقات أو محتواها. تعمل المزامنة دوريًا كل 15 دقيقة على الأقل، وقد يؤخر Android تنفيذها لتوفير البطارية.";textSize=14f;setPadding(0,18,0,8)});box.addView(Button(this).apply{text="فتح إعداد إذن إحصاءات الاستخدام";setOnClickListener{if(!getSharedPreferences("device_identity",0).getBoolean("paired",false)){status.text="اربط الجهاز أولًا باستخدام رمز ولي الأمر.";return@setOnClickListener};startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))}});box.addView(Button(this).apply{text="بدء مزامنة تقارير الاستخدام";setOnClickListener{if(!getSharedPreferences("device_identity",0).getBoolean("paired",false)){status.text="اربط الجهاز برمز ولي الأمر أولًا، ثم يمكنك تفعيل المزامنة.";return@setOnClickListener};if(hasUsageAccess())scheduleSync() else {status.text="امنح إذن إحصاءات الاستخدام من إعدادات Android، ثم ارجع واضغط بدء المزامنة.";startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))}}});box.addView(Button(this).apply{text="إيقاف مزامنة تقارير الاستخدام";setOnClickListener{getSharedPreferences("device_identity",0).edit().putBoolean("usage_sync_enabled",false).apply();WorkManager.getInstance(this@MainActivity).cancelUniqueWork("family_guardian_usage_sync");status.text="تم إيقاف المزامنة. لن تعود تلقائيًا عند فتح التطبيق."}});status=TextView(this).apply{textSize=15f;setPadding(0,22,0,0)};box.addView(status);status.text=if(paired)"هذا الجهاز مرتبط بالفعل. يمكنك تفعيل أو إيقاف مزامنة إجمالي الاستخدام من هنا." else "ابدأ بربط الجهاز باستخدام الرمز الذي ينشئه ولي الأمر.";setContentView(ScrollView(this).apply{addView(box)})}
  private fun pair(){if(getSharedPreferences("device_identity",0).getBoolean("paired",false)){status.text="هذا الجهاز مرتبط بالفعل. لا تحتاج إلى إنشاء ربط جديد.";return};val c=code.text.toString().trim().uppercase();if(c.length!=10||!base.startsWith("https://")||base.contains("example.invalid")){status.text="أدخل رمزًا صحيحًا وتأكد من إعداد عنوان خادم HTTPS صالح.";return};status.text="جارٍ ربط الجهاز…";io.execute{try{val key=deviceKey();val data=JSONObject().put("pairingCode",c).put("deviceName",android.os.Build.MODEL.take(80)).put("platform","android").put("deviceKey",key);val conn=(URL(base+"/devices/pair").openConnection() as HttpURLConnection);conn.requestMethod="POST";conn.connectTimeout=12000;conn.readTimeout=15000;conn.doOutput=true;conn.setRequestProperty("Content-Type","application/json");conn.outputStream.use{it.write(data.toString().toByteArray())};val codeHttp=conn.responseCode;val raw=(if(codeHttp in 200..299)conn.inputStream else conn.errorStream)?.bufferedReader()?.use{it.readText()}.orEmpty();val json=try{JSONObject(raw)}catch(_:Exception){JSONObject()};conn.disconnect();runOnUiThread{if(codeHttp in 200..299){getSharedPreferences("device_identity",0).edit().putBoolean("paired",true).apply();code.isEnabled=false;pairButton.isEnabled=false;pairButton.text="الجهاز مرتبط بالفعل"};status.text=if(codeHttp in 200..299)"تم ربط الجهاز بنجاح. يمكنك الآن تفعيل مزامنة إجمالي الاستخدام اختياريًا." else json.optString("error","فشل الربط")}}catch(e:Exception){runOnUiThread{status.text="تعذر الاتصال بالخادم: ${e.message?:"network"}"}}}}
  private fun deviceKey():String{val p=getSharedPreferences("device_identity",0);val alias="fg_device_key_v1";val ks=KeyStore.getInstance("AndroidKeyStore").apply{load(null)};val secret:SecretKey=if(ks.containsAlias(alias))ks.getKey(alias,null) as SecretKey else KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore").run{init(KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());generateKey()};val enc=p.getString("enc",null);val iv=p.getString("iv",null);val cipher=Cipher.getInstance("AES/GCM/NoPadding");if(enc!=null&&iv!=null){cipher.init(Cipher.DECRYPT_MODE,secret,GCMParameterSpec(128,Base64.decode(iv,Base64.NO_WRAP)));return String(cipher.doFinal(Base64.decode(enc,Base64.NO_WRAP)))};val value=ByteArray(32).also{SecureRandom().nextBytes(it)}.joinToString(""){"%02x".format(it)};cipher.init(Cipher.ENCRYPT_MODE,secret);val encrypted=cipher.doFinal(value.toByteArray());p.edit().putString("enc",Base64.encodeToString(encrypted,Base64.NO_WRAP)).putString("iv",Base64.encodeToString(cipher.iv,Base64.NO_WRAP)).apply();return value}
- override fun onResume(){super.onResume();val p=getSharedPreferences("device_identity",0);if(p.getBoolean("paired",false)&&p.getBoolean("usage_sync_enabled",false)&&hasUsageAccess())enqueueSync()}
+ override fun onResume(){
+  super.onResume()
+  val prefs=getSharedPreferences("device_identity",0)
+  if(prefs.getBoolean("paired",false)){
+   verifyPairingWithServer()
+   if(prefs.getBoolean("usage_sync_enabled",false)&&hasUsageAccess())enqueueSync()
+  }
+ }
+ private fun verifyPairingWithServer(){
+  io.execute {
+   try {
+    val key=deviceKey()
+    val conn=(URL(base+"/devices/heartbeat").openConnection() as HttpURLConnection).apply{
+     requestMethod="POST";connectTimeout=10000;readTimeout=10000
+     setRequestProperty("Accept","application/json")
+     setRequestProperty("X-Device-Key",key)
+    }
+    val response=conn.responseCode
+    (if(response in 200..299)conn.inputStream else conn.errorStream)?.close()
+    conn.disconnect()
+    if(response==401){
+     val prefs=getSharedPreferences("device_identity",0)
+     prefs.edit().putBoolean("paired",false).putBoolean("usage_sync_enabled",false).apply()
+     WorkManager.getInstance(this).cancelUniqueWork("family_guardian_usage_sync")
+     runOnUiThread {
+      code.isEnabled=true
+      pairButton.isEnabled=true
+      pairButton.text="ربط الجهاز"
+      status.text="ألغى ولي الأمر ربط هذا الجهاز. يمكنك إدخال رمز ربط جديد إذا رغبت في إعادة الربط."
+     }
+    }
+   } catch (_:Exception) {
+    // A temporary network failure must not erase a valid local pairing.
+   }
+  }
+ }
  private fun hasUsageAccess():Boolean{val ops=getSystemService(APP_OPS_SERVICE) as AppOpsManager;return ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,Process.myUid(),packageName)==AppOpsManager.MODE_ALLOWED}
  private fun scheduleSync(){val prefs=getSharedPreferences("device_identity",0);if(!prefs.getBoolean("paired",false)){status.text="اربط الجهاز برمز ولي الأمر أولًا، ثم يمكنك تفعيل المزامنة.";return};if(!hasUsageAccess()){status.text="يلزم تفعيل إذن إحصاءات الاستخدام من إعدادات Android قبل بدء المزامنة.";startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));return};prefs.edit().putBoolean("usage_sync_enabled",true).apply();if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),701);status.text="اختر السماح بالإشعارات لتلقي تنبيه الحد اليومي. ستعمل المزامنة حتى إذا رفضت الإشعارات.";return};enqueueSync()}
  override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(requestCode==701&&getSharedPreferences("device_identity",0).getBoolean("usage_sync_enabled",false)){enqueueSync();if(grantResults.isEmpty()||grantResults[0]!=android.content.pm.PackageManager.PERMISSION_GRANTED)status.text="المزامنة مفعّلة، لكن تنبيهات الحد متوقفة لأن إذن الإشعارات غير ممنوح."}}
