@@ -23,6 +23,9 @@ internal class ForegroundUsageEstimator(private val dayStart: Long, private val 
             update(identity, event.foreground)
             return
         }
+        if (intervalStart == null && activeActivities.isNotEmpty()) {
+            intervalStart = dayStart
+        }
         val wasActive = activeActivities.isNotEmpty()
         update(identity, event.foreground)
         val isActive = activeActivities.isNotEmpty()
