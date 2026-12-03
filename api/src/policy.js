@@ -7,7 +7,8 @@ export function validatePolicy(body) {
   const validTime = value => value === null || value === undefined ||
     (typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value));
   if (!validTime(b.quietStart) || !validTime(b.quietEnd) ||
-      ((b.quietStart == null) !== (b.quietEnd == null))) {
+      ((b.quietStart == null) !== (b.quietEnd == null)) ||
+      (b.quietStart != null && b.quietStart === b.quietEnd)) {
     return { ok: false, error: 'حدد بداية ونهاية فترة الهدوء بصيغة HH:MM' };
   }
   if (b.blockedPackages !== undefined && !Array.isArray(b.blockedPackages)) {
