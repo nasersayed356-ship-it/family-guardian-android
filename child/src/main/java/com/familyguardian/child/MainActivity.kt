@@ -6,7 +6,10 @@ import android.app.AppOpsManager
 import android.os.Process
 import android.provider.Settings
 import android.content.Intent
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import java.util.concurrent.TimeUnit
@@ -134,6 +137,6 @@ class MainActivity:Activity(){private val io=Executors.newSingleThreadExecutor()
  private fun hasUsageAccess():Boolean{val ops=getSystemService(APP_OPS_SERVICE) as AppOpsManager;return ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,Process.myUid(),packageName)==AppOpsManager.MODE_ALLOWED}
  private fun scheduleSync(){val prefs=getSharedPreferences("device_identity",0);if(!prefs.getBoolean("paired",false)){status.text="اربط الجهاز برمز ولي الأمر أولًا، ثم يمكنك تفعيل المزامنة.";return};if(!hasUsageAccess()){status.text="يلزم تفعيل إذن إحصاءات الاستخدام من إعدادات Android قبل بدء المزامنة.";startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));return};prefs.edit().putBoolean("usage_sync_enabled",true).apply();if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),701);status.text="اختر السماح بالإشعارات لتلقي تنبيه الحد اليومي. ستعمل المزامنة حتى إذا رفضت الإشعارات.";return};enqueueSync()}
  override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(requestCode==701&&getSharedPreferences("device_identity",0).getBoolean("usage_sync_enabled",false)){enqueueSync();if(grantResults.isEmpty()||grantResults[0]!=android.content.pm.PackageManager.PERMISSION_GRANTED)status.text="المزامنة مفعّلة، لكن تنبيهات الحد متوقفة لأن إذن الإشعارات غير ممنوح."}}
- private fun enqueueSync(){val work=PeriodicWorkRequestBuilder<UsageSyncWorker>(15,TimeUnit.MINUTES).build();WorkManager.getInstance(this).enqueueUniquePeriodicWork("family_guardian_usage_sync",ExistingPeriodicWorkPolicy.KEEP,work);status.text="مزامنة إجمالي الاستخدام مفعّلة دوريًا. يمكنك إيقافها من داخل التطبيق."}
+ private fun enqueueSync(){val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();val work=PeriodicWorkRequestBuilder<UsageSyncWorker>(15,TimeUnit.MINUTES).setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build();WorkManager.getInstance(this).enqueueUniquePeriodicWork("family_guardian_usage_sync",ExistingPeriodicWorkPolicy.KEEP,work);status.text="مزامنة إجمالي الاستخدام مفعّلة دوريًا عند توفر الإنترنت. قد يؤخر Android التنفيذ لتوفير البطارية، ويمكنك إيقافها من داخل التطبيق."}
 
 }
