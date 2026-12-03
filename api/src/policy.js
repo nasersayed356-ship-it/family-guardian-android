@@ -5,7 +5,7 @@ export function validatePolicy(body) {
     return { ok: false, error: 'الحد اليومي يجب أن يكون من 0 إلى 1440 دقيقة' };
   }
   const validTime = value => value === null || value === undefined ||
-    (typeof value === 'string' && /^([01]\\d|2[0-3]):[0-5]\\d$/.test(value));
+    (typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value));
   if (!validTime(b.quietStart) || !validTime(b.quietEnd) ||
       ((b.quietStart == null) !== (b.quietEnd == null))) {
     return { ok: false, error: 'حدد بداية ونهاية فترة الهدوء بصيغة HH:MM' };
@@ -15,7 +15,7 @@ export function validatePolicy(body) {
   }
   const blocked = b.blockedPackages ?? [];
   const validPackageName = value => typeof value === 'string' &&
-    /^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$/.test(value);
+    /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(value);
   if (blocked.length > 100 || blocked.some(x =>
     !validPackageName(x) || x.length > 200 || x.trim() !== x
   ) || new Set(blocked).size !== blocked.length) {
