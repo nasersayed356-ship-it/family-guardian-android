@@ -25,9 +25,23 @@ test('rejects malformed or incomplete quiet hours', () => {
 });
 
 test('rejects malformed blocked package lists', () => {
-  for (const blockedPackages of ['com.example.app', [''], [' com.example.app'], ['x'.repeat(201)], Array(101).fill('a')]) {
+  for (const blockedPackages of [
+    'com.example.app',
+    [''],
+    [' com.example.app'],
+    ['x'.repeat(201)],
+    ['com.example'],
+    ['com..example.app'],
+    ['com.example.app/Activity'],
+    ['com.example.app', 'com.example.app'],
+    Array(101).fill('com.example.app')
+  ]) {
     assert.equal(validatePolicy({ ...valid, blockedPackages }).ok, false);
   }
+});
+
+test('accepts valid Android application IDs with underscore identifiers', () => {
+  assert.equal(validatePolicy({ ...valid, blockedPackages: ['com.example_app.reader_2'] }).ok, true);
 });
 
 test('does not silently accept an array as a policy object', () => {
