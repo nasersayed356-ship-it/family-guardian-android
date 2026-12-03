@@ -2,6 +2,7 @@ package com.familyguardian.child
 
 import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
+import android.app.usage.UsageEvents
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -37,8 +38,7 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(conte
                 set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
             }.timeInMillis
             val manager = applicationContext.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-            val usage = manager.queryAndAggregateUsageStats(start, now)
-            val totalMs = usage.values.sumOf { it.totalTimeInForeground.coerceAtLeast(0L) }
+            val totalMs = estimateForegroundTime(manager, start, now)
             val minutes = (totalMs / 60000L).coerceIn(0L, 1440L).toInt()
             val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
             val heartbeat = send("/devices/heartbeat", "POST", key, JSONObject())
@@ -57,6 +57,69 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(conte
         } catch (_: Exception) {
             ListenableWorker.Result.retry()
         }
+    }
+
+    /**
+     * Estimates the union of foreground intervals instead of summing per-app totals.
+     * This avoids double-counting time when multiple apps have overlapping foreground
+     * activities. Android may still omit or delay events, so this remains an estimate.
+     */
+    private fun estimateForegroundTime(manager: UsageStatsManager, dayStart: Long, now: Long): Long {
+        val queryStart = (dayStart - 24L * 60L * 60L * 1000L).coerceAtLeast(0L)
+        val events = manager.queryEvents(queryStart, now)
+        val event = UsageEvents.Event()
+        val activeActivities = mutableMapOf<String, Int>()
+        var intervalStart: Long? = null
+        var total = 0L
+
+        fun applyUsageEvent(type: Int, packageName: String?) {
+            if (packageName.isNullOrBlank()) return
+            when (type) {
+                UsageEvents.Event.MOVE_TO_FOREGROUND,
+                UsageEvents.Event.ACTIVITY_RESUMED -> {
+                    activeActivities[packageName] = (activeActivities[packageName] ?: 0) + 1
+                }
+                UsageEvents.Event.MOVE_TO_BACKGROUND,
+                UsageEvents.Event.ACTIVITY_PAUSED -> {
+                    val count = activeActivities[packageName] ?: 0
+                    if (count <= 1) activeActivities.remove(packageName)
+                    else activeActivities[packageName] = count - 1
+                }
+            }
+        }
+
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            val timestamp = event.timeStamp
+            val type = event.eventType
+            val packageName = event.packageName
+
+            if (timestamp < dayStart) {
+                applyUsageEvent(type, packageName)
+                continue
+            }
+
+            if (intervalStart == null && activeActivities.isNotEmpty()) {
+                intervalStart = dayStart
+            }
+            val wasActive = activeActivities.isNotEmpty()
+            applyUsageEvent(type, packageName)
+            val isActive = activeActivities.isNotEmpty()
+
+            if (!wasActive && isActive) {
+                intervalStart = timestamp.coerceAtLeast(dayStart)
+            } else if (wasActive && !isActive) {
+                val startedAt = intervalStart
+                if (startedAt != null) total += (timestamp - startedAt).coerceAtLeast(0L)
+                intervalStart = null
+            }
+        }
+
+        if (activeActivities.isNotEmpty()) {
+            val startedAt = intervalStart ?: dayStart
+            total += (now - startedAt).coerceAtLeast(0L)
+        }
+        return total.coerceAtMost(now - dayStart)
     }
 
     private class HttpStatusException(val statusCode: Int) : Exception("HTTP $statusCode")
