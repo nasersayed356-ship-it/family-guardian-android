@@ -1,4 +1,5 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+ dependencies { implementation("androidx.work:work-runtime-ktx:2.10.0") }
 val apiBaseUrl = providers.gradleProperty("API_BASE_URL").orElse("https://example.invalid").get()
 android {
  namespace = "com.familyguardian.child"
