@@ -2,6 +2,10 @@ package com.familyguardian.child
 
 import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
 import android.content.Context
 import android.os.Process
 import android.security.keystore.KeyProperties
@@ -38,6 +42,9 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(conte
             val minutes = (totalMs / 60000L).coerceIn(0L, 1440L).toInt()
             val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
             send("/devices/heartbeat", "POST", key, JSONObject())
+            val policy = getPolicy(key)
+            val dailyLimit = policy.optJSONObject("policy")?.optInt("daily_limit_minutes", 120) ?: 120
+            if (minutes >= dailyLimit) notifyLimitReached(date, minutes, dailyLimit)
             val response = send("/devices/usage-report", "POST", key,
                 JSONObject().put("reportDate", date).put("totalMinutes", minutes))
             if (response in 200..299) ListenableWorker.Result.success() else if (response >= 500) ListenableWorker.Result.retry() else ListenableWorker.Result.failure()
@@ -82,4 +89,48 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(conte
         connection.disconnect()
         return status
     }
+    private fun getPolicy(key: String): JSONObject {
+        val base = BuildConfig.API_BASE_URL.trimEnd('/')
+        require(base.startsWith("https://") && !base.contains("example.invalid"))
+        val connection = (URL("$base/devices/policy").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 12000
+            readTimeout = 15000
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("X-Device-Key", key)
+        }
+        val status = connection.responseCode
+        val raw = (if (status in 200..299) connection.inputStream else connection.errorStream)
+            ?.bufferedReader()?.use { it.readText() }.orEmpty()
+        connection.disconnect()
+        if (status !in 200..299) throw IllegalStateException("Policy sync failed: $status")
+        return JSONObject(raw)
+    }
+
+    private fun notifyLimitReached(date: String, used: Int, limit: Int) {
+        val prefs = getApplicationContext().getSharedPreferences("device_identity", Context.MODE_PRIVATE)
+        if (prefs.getString("limit_notified_date", null) == date) return
+        val manager = getApplicationContext().getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channelId = "family_guardian_usage"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(NotificationChannel(channelId, "تنبيهات وقت الاستخدام", NotificationManager.IMPORTANCE_DEFAULT))
+        }
+        val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(getApplicationContext(), channelId)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(getApplicationContext())
+        }.setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("تنبيه وقت الاستخدام")
+            .setContentText("بلغ الاستخدام $used دقيقة، والحد اليومي المحدد $limit دقيقة.")
+            .setAutoCancel(true)
+            .build()
+        try {
+            manager.notify(1001, notification)
+            prefs.edit().putString("limit_notified_date", date).apply()
+        } catch (_: SecurityException) {
+            // Notifications may be disabled by the device user.
+        }
+    }
+
 }
