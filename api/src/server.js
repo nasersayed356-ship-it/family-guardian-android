@@ -35,4 +35,22 @@ app.get('/devices/policy',async q=>{const d=await deviceAuth(q);const p=await po
 app.post('/devices/usage-report',async(q,r)=>{const d=await deviceAuth(q);const {reportDate,totalMinutes}=q.body||{};const validDate=typeof reportDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(reportDate)&&(()=>{const d=new Date(`${reportDate}T00:00:00.000Z`);return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===reportDate})();if(!validDate||!Number.isInteger(totalMinutes)||totalMinutes<0||totalMinutes>1440)return r.code(400).send({error:'بيانات تقرير الاستخدام غير صالحة'});await pool.query('INSERT INTO child_device_usage_daily(device_id,report_date,total_minutes,updated_at) VALUES($1,$2,$3,now()) ON CONFLICT(device_id,report_date) DO UPDATE SET total_minutes=EXCLUDED.total_minutes,updated_at=now()',[d.id,reportDate,totalMinutes]);await pool.query('UPDATE child_devices SET last_seen_at=now() WHERE id=$1',[d.id]);return{accepted:true}});
 app.get('/families/:familyId/devices/:deviceId/usage',async(q,r)=>{const uid=await auth(q);if(!(await ownedDevice(uid,q.params.familyId,q.params.deviceId)))return r.code(404).send({error:'الجهاز غير موجود'});const rows=await pool.query('SELECT report_date,total_minutes,updated_at FROM child_device_usage_daily WHERE device_id=$1 ORDER BY report_date DESC LIMIT 30',[q.params.deviceId]);return{reports:rows.rows}});
 app.addHook('onClose',async()=>pool.end());
+
+// Drain HTTP requests and close PostgreSQL cleanly when the container stops.
+let shuttingDown=false;
+async function shutdown(signal){
+  if(shuttingDown)return;
+  shuttingDown=true;
+  app.log.info({signal},'Graceful shutdown started');
+  try{
+    await app.close();
+    app.log.info({signal},'Graceful shutdown completed');
+  }catch(error){
+    app.log.error({err:error,signal},'Graceful shutdown failed');
+    process.exitCode=1;
+  }
+}
+process.once('SIGINT',()=>{void shutdown('SIGINT')});
+process.once('SIGTERM',()=>{void shutdown('SIGTERM')});
+
 const port=Number(process.env.PORT||4000);await app.listen({port,host:'0.0.0.0'});
