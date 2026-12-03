@@ -8,18 +8,45 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: family_guardian
+          POSTGRES_USER: family_guardian
+          POSTGRES_PASSWORD: integration_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U family_guardian -d family_guardian"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     env:
       API_BASE_URL: ${{ vars.API_BASE_URL || 'https://example.invalid' }}
+      DATABASE_URL: postgres://family_guardian:integration_test_password@localhost:5432/family_guardian
+      JWT_SECRET: integration-test-secret-at-least-32-bytes-long
+      RUN_INTEGRATION_TESTS: 'true'
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-      - name: Check API JavaScript syntax
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - name: Install API dependencies
+        working-directory: api
+        run: npm install --no-audit --no-fund
       - name: Validate API source
         run: node --check api/src/server.js
-      - name: Run API unit tests
+      - name: Initialize PostgreSQL schema
+        run: |
+          for attempt in {1..30}; do
+            if pg_isready -h localhost -p 5432 -U family_guardian; then break; fi
+            sleep 2
+          done
+          PGPASSWORD=integration_test_password psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f api/sql/schema.sql
+      - name: Run API unit and PostgreSQL integration tests
         working-directory: api
         run: npm test
       - name: Set up JDK 17
