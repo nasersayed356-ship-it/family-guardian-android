@@ -14,10 +14,21 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    security_opt:
+      - no-new-privileges:true
   api:
     build: ./api
+    init: true
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
+      NODE_ENV: production
       PORT: 4000
       DATABASE_URL: postgres://family_guardian:${DB_PASSWORD}@db:5432/family_guardian
       DATABASE_SSL: "false"
@@ -26,6 +37,13 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "4000:4000"
+      - "127.0.0.1:4000:4000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    stop_grace_period: 30s
 volumes:
   family_guardian_pg:
