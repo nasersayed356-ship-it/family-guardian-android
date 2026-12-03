@@ -130,12 +130,18 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(conte
                 setRequestProperty("Content-Type", "application/json")
             }
         }
-        if (method != "GET") connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-        val status = connection.responseCode
-        (if (status in 200..299) connection.inputStream else connection.errorStream)?.close()
-        connection.disconnect()
-        return status
+        return try {
+            if (method != "GET") {
+                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
+            val status = connection.responseCode
+            (if (status in 200..299) connection.inputStream else connection.errorStream)?.close()
+            status
+        } finally {
+            connection.disconnect()
+        }
     }
+
     private fun getPolicy(key: String): JSONObject {
         val base = BuildConfig.API_BASE_URL.trimEnd('/')
         require(base.startsWith("https://") && !base.contains("example.invalid"))
@@ -146,12 +152,15 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(conte
             setRequestProperty("Accept", "application/json")
             setRequestProperty("X-Device-Key", key)
         }
-        val status = connection.responseCode
-        val raw = (if (status in 200..299) connection.inputStream else connection.errorStream)
-            ?.bufferedReader()?.use { it.readText() }.orEmpty()
-        connection.disconnect()
-        if (status !in 200..299) throw HttpStatusException(status)
-        return JSONObject(raw)
+        return try {
+            val status = connection.responseCode
+            val raw = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (status !in 200..299) throw HttpStatusException(status)
+            JSONObject(raw)
+        } finally {
+            connection.disconnect()
+        }
     }
 
     private fun notifyLimitReached(date: String, used: Int, limit: Int) {
