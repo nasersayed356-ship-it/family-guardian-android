@@ -46,7 +46,7 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(conte
             if (heartbeat !in 200..299) return if (heartbeat >= 500) ListenableWorker.Result.retry() else ListenableWorker.Result.failure()
             val policy = getPolicy(key)
             val dailyLimit = policy.optJSONObject("policy")?.optInt("daily_limit_minutes", 120) ?: 120
-            if (minutes >= dailyLimit) notifyLimitReached(date, minutes, dailyLimit)
+            if (dailyLimit > 0 && minutes >= dailyLimit) notifyLimitReached(date, minutes, dailyLimit)
             val response = send("/devices/usage-report", "POST", key,
                 JSONObject().put("reportDate", date).put("totalMinutes", minutes))
             if (response == 401) return deactivateRevokedDevice(prefs)
