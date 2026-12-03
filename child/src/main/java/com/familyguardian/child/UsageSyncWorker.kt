@@ -51,10 +51,15 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(conte
                 JSONObject().put("reportDate", date).put("totalMinutes", minutes))
             if (response == 401) return deactivateRevokedDevice(prefs)
             if (response in 200..299) ListenableWorker.Result.success() else if (response >= 500) ListenableWorker.Result.retry() else ListenableWorker.Result.failure()
+        } catch (e: HttpStatusException) {
+            if (e.statusCode == 401) deactivateRevokedDevice(prefs)
+            else ListenableWorker.Result.retry()
         } catch (_: Exception) {
             ListenableWorker.Result.retry()
         }
     }
+
+    private class HttpStatusException(val statusCode: Int) : Exception("HTTP $statusCode")
 
     private fun hasUsageAccess(): Boolean {
         val appOps = applicationContext.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
@@ -106,7 +111,7 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(conte
         val raw = (if (status in 200..299) connection.inputStream else connection.errorStream)
             ?.bufferedReader()?.use { it.readText() }.orEmpty()
         connection.disconnect()
-        if (status !in 200..299) throw IllegalStateException("Policy sync failed: $status")
+        if (status !in 200..299) throw HttpStatusException(status)
         return JSONObject(raw)
     }
 
