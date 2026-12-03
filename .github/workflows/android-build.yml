@@ -73,6 +73,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Check Android API endpoint configuration
+        run: |
+          if [ "$API_BASE_URL" = "https://example.invalid" ]; then
+            echo "::warning::API_BASE_URL is still the placeholder. Debug APKs will build but cannot connect to a real backend."
+          else
+            node -e "const u=new URL(process.env.API_BASE_URL); if(u.protocol!=='https:' || !u.hostname || u.hostname==='example.invalid') process.exit(1)"
+          fi
       - name: Build parent and child APKs
         run: gradle --no-daemon "-PAPI_BASE_URL=$API_BASE_URL" :child:testDebugUnitTest :parent:assembleDebug :child:assembleDebug
       - name: Upload APK artifacts
