@@ -26,7 +26,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class MainActivity:Activity(){private val io=Executors.newSingleThreadExecutor();private lateinit var code:EditText;private lateinit var status:TextView;private lateinit var pairButton:Button;private var pairInFlight=false;private val base get()=BuildConfig.API_BASE_URL.trimEnd('/')
+class MainActivity:Activity(){private val io=Executors.newSingleThreadExecutor();private lateinit var code:EditText;private lateinit var status:TextView;private lateinit var pairButton:Button;private var pairInFlight=false;@Volatile private var verifyInFlight=false;private val base get()=BuildConfig.API_BASE_URL.trimEnd('/')
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);val paired=getSharedPreferences("device_identity",0).getBoolean("paired",false);val box=LinearLayout(this).apply{orientation=1;gravity=Gravity.CENTER_HORIZONTAL;setPadding(32,42,32,32)};box.addView(TextView(this).apply{text="أمان العائلة\nربط هاتف الطفل";textSize=25f;gravity=Gravity.CENTER});box.addView(TextView(this).apply{text="يتم الربط برمز مؤقت ينشئه ولي الأمر. الرمز صالح لعشر دقائق ولمرة واحدة.";textSize=15f;setPadding(0,22,0,16)});code=EditText(this).apply{hint="رمز الربط";gravity=Gravity.CENTER;isSingleLine=true;isEnabled=!paired};box.addView(code);pairButton=Button(this).apply{text=if(paired)"الجهاز مرتبط بالفعل" else "ربط الجهاز";isEnabled=!paired;setOnClickListener{pair()}};box.addView(pairButton);box.addView(TextView(this).apply{text="المزامنة اختيارية ولا تبدأ إلا بعد ربط الجهاز ومنح إذن إحصاءات الاستخدام. تُرسل إجمالي دقائق الاستخدام فقط، ولا تُرسل أسماء التطبيقات أو محتواها. تعمل المزامنة دوريًا كل 15 دقيقة على الأقل، وقد يؤخر Android تنفيذها لتوفير البطارية.";textSize=14f;setPadding(0,18,0,8)});box.addView(Button(this).apply{text="فتح إعداد إذن إحصاءات الاستخدام";setOnClickListener{if(!getSharedPreferences("device_identity",0).getBoolean("paired",false)){status.text="اربط الجهاز أولًا باستخدام رمز ولي الأمر.";return@setOnClickListener};startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))}});box.addView(Button(this).apply{text="بدء مزامنة تقارير الاستخدام";setOnClickListener{if(!getSharedPreferences("device_identity",0).getBoolean("paired",false)){status.text="اربط الجهاز برمز ولي الأمر أولًا، ثم يمكنك تفعيل المزامنة.";return@setOnClickListener};if(hasUsageAccess())scheduleSync() else {status.text="امنح إذن إحصاءات الاستخدام من إعدادات Android، ثم ارجع واضغط بدء المزامنة.";startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))}}});box.addView(Button(this).apply{text="إيقاف مزامنة تقارير الاستخدام";setOnClickListener{getSharedPreferences("device_identity",0).edit().putBoolean("usage_sync_enabled",false).apply();WorkManager.getInstance(this@MainActivity).cancelUniqueWork("family_guardian_usage_sync");status.text="تم إيقاف المزامنة. لن تعود تلقائيًا عند فتح التطبيق."}});status=TextView(this).apply{textSize=15f;setPadding(0,22,0,0)};box.addView(status);status.text=if(paired)"هذا الجهاز مرتبط بالفعل. يمكنك تفعيل أو إيقاف مزامنة إجمالي الاستخدام من هنا." else "ابدأ بربط الجهاز باستخدام الرمز الذي ينشئه ولي الأمر.";setContentView(ScrollView(this).apply{addView(box)})}
  private fun pair(){
   if(getSharedPreferences("device_identity",0).getBoolean("paired",false)){
@@ -98,30 +98,36 @@ class MainActivity:Activity(){private val io=Executors.newSingleThreadExecutor()
   }
  }
  private fun verifyPairingWithServer(){
+  if(verifyInFlight)return
+  verifyInFlight=true
   io.execute {
+   var connection:HttpURLConnection?=null
+   var response=0
    try {
     val key=deviceKey()
-    val conn=(URL(base+"/devices/heartbeat").openConnection() as HttpURLConnection).apply{
+    connection=(URL(base+"/devices/heartbeat").openConnection() as HttpURLConnection).apply{
      requestMethod="POST";connectTimeout=10000;readTimeout=10000
      setRequestProperty("Accept","application/json")
      setRequestProperty("X-Device-Key",key)
     }
-    val response=conn.responseCode
-    (if(response in 200..299)conn.inputStream else conn.errorStream)?.close()
-    conn.disconnect()
-    if(response==401){
-     val prefs=getSharedPreferences("device_identity",0)
-     prefs.edit().putBoolean("paired",false).putBoolean("usage_sync_enabled",false).apply()
-     WorkManager.getInstance(this).cancelUniqueWork("family_guardian_usage_sync")
-     runOnUiThread {
-      code.isEnabled=true
-      pairButton.isEnabled=true
-      pairButton.text="ربط الجهاز"
-      status.text="ألغى ولي الأمر ربط هذا الجهاز. يمكنك إدخال رمز ربط جديد إذا رغبت في إعادة الربط."
-     }
-    }
+    response=connection.responseCode
+    (if(response in 200..299)connection.inputStream else connection.errorStream)?.close()
    } catch (_:Exception) {
     // A temporary network failure must not erase a valid local pairing.
+   } finally {
+    connection?.disconnect()
+    verifyInFlight=false
+   }
+   if(response==401){
+    val prefs=getSharedPreferences("device_identity",0)
+    prefs.edit().putBoolean("paired",false).putBoolean("usage_sync_enabled",false).apply()
+    WorkManager.getInstance(this).cancelUniqueWork("family_guardian_usage_sync")
+    runOnUiThread {
+     code.isEnabled=true
+     pairButton.isEnabled=true
+     pairButton.text="ربط الجهاز"
+     status.text="ألغى ولي الأمر ربط هذا الجهاز. يمكنك إدخال رمز ربط جديد إذا رغبت في إعادة الربط."
+    }
    }
   }
  }
