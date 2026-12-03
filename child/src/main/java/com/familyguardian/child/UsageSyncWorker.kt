@@ -49,6 +49,9 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(conte
             val heartbeat = send("/devices/heartbeat", "POST", key, JSONObject())
             if (heartbeat == 401) return deactivateRevokedDevice(prefs)
             if (heartbeat !in 200..299) return if (heartbeat >= 500) ListenableWorker.Result.retry() else ListenableWorker.Result.failure()
+            if (!prefs.getBoolean("paired", false) || !prefs.getBoolean("usage_sync_enabled", false)) {
+                return ListenableWorker.Result.success()
+            }
             val policy = getPolicy(key)
             if (!prefs.getBoolean("paired", false) || !prefs.getBoolean("usage_sync_enabled", false)) {
                 return ListenableWorker.Result.success()
