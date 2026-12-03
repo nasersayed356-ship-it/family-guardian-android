@@ -68,58 +68,19 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(conte
         val queryStart = (dayStart - 24L * 60L * 60L * 1000L).coerceAtLeast(0L)
         val events = manager.queryEvents(queryStart, now)
         val event = UsageEvents.Event()
-        val activeActivities = mutableMapOf<String, Int>()
-        var intervalStart: Long? = null
-        var total = 0L
-
-        fun applyUsageEvent(type: Int, packageName: String?) {
-            if (packageName.isNullOrBlank()) return
-            when (type) {
-                UsageEvents.Event.MOVE_TO_FOREGROUND,
-                UsageEvents.Event.ACTIVITY_RESUMED -> {
-                    activeActivities[packageName] = (activeActivities[packageName] ?: 0) + 1
-                }
-                UsageEvents.Event.MOVE_TO_BACKGROUND,
-                UsageEvents.Event.ACTIVITY_PAUSED -> {
-                    val count = activeActivities[packageName] ?: 0
-                    if (count <= 1) activeActivities.remove(packageName)
-                    else activeActivities[packageName] = count - 1
-                }
-            }
-        }
-
+        val estimator = ForegroundUsageEstimator(dayStart, now)
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
-            val timestamp = event.timeStamp
-            val type = event.eventType
-            val packageName = event.packageName
-
-            if (timestamp < dayStart) {
-                applyUsageEvent(type, packageName)
-                continue
-            }
-
-            if (intervalStart == null && activeActivities.isNotEmpty()) {
-                intervalStart = dayStart
-            }
-            val wasActive = activeActivities.isNotEmpty()
-            applyUsageEvent(type, packageName)
-            val isActive = activeActivities.isNotEmpty()
-
-            if (!wasActive && isActive) {
-                intervalStart = timestamp.coerceAtLeast(dayStart)
-            } else if (wasActive && !isActive) {
-                val startedAt = intervalStart
-                if (startedAt != null) total += (timestamp - startedAt).coerceAtLeast(0L)
-                intervalStart = null
-            }
+            val foreground = when (event.eventType) {
+                UsageEvents.Event.MOVE_TO_FOREGROUND,
+                UsageEvents.Event.ACTIVITY_RESUMED -> true
+                UsageEvents.Event.MOVE_TO_BACKGROUND,
+                UsageEvents.Event.ACTIVITY_PAUSED -> false
+                else -> null
+            } ?: continue
+            estimator.accept(ForegroundUsageEvent(event.timeStamp, foreground, event.packageName.orEmpty(), event.className))
         }
-
-        if (activeActivities.isNotEmpty()) {
-            val startedAt = intervalStart ?: dayStart
-            total += (now - startedAt).coerceAtLeast(0L)
-        }
-        return total.coerceAtMost(now - dayStart)
+        return estimator.finish()
     }
 
     private class HttpStatusException(val statusCode: Int) : Exception("HTTP $statusCode")
