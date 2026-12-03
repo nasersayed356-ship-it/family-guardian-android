@@ -65,7 +65,10 @@ class MainActivity : Activity() {
   // Migrate a legacy plaintext token once, then remove the old preference.
   val legacy=prefs.getString("token",null)
   if(!legacy.isNullOrBlank()) {
-   return if(saveSessionToken(legacy)) legacy else null
+   if(saveSessionToken(legacy)) return legacy
+   // Never retain the legacy plaintext token if secure migration fails.
+   clearSessionToken()
+   return null
   }
   return null
  }
