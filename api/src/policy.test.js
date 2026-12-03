@@ -18,8 +18,8 @@ test('rejects daily limits outside 0..1440 and non-integers', () => {
   }
 });
 
-test('rejects malformed or incomplete quiet hours', () => {
-  for (const pair of [['22:00', null], ['24:00', '07:00'], ['9:00', '07:00'], ['12:60', '13:00']]) {
+test('rejects malformed, incomplete, or identical quiet hours', () => {
+  for (const pair of [['22:00', null], ['24:00', '07:00'], ['9:00', '07:00'], ['12:60', '13:00'], ['22:00', '22:00']]) {
     assert.equal(validatePolicy({ ...valid, quietStart: pair[0], quietEnd: pair[1] }).ok, false);
   }
 });
