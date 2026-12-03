@@ -1,0 +1,84 @@
+package com.familyguardian.child
+
+import android.app.AppOpsManager
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.os.Process
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.work.Worker
+import androidx.work.WorkerParameters
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import java.security.KeyStore
+
+class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+    override fun doWork(): Result {
+        val prefs = applicationContext.getSharedPreferences("device_identity", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("paired", false)) return Result.success()
+        val key = try { readDeviceKey(prefs) } catch (_: Exception) { return Result.failure() }
+        if (!hasUsageAccess()) return Result.success()
+        return try {
+            val now = System.currentTimeMillis()
+            val start = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            val manager = applicationContext.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+            val usage = manager.queryAndAggregateUsageStats(start, now)
+            val totalMs = usage.values.sumOf { it.totalTimeInForeground.coerceAtLeast(0L) }
+            val minutes = (totalMs / 60000L).coerceIn(0L, 1440L).toInt()
+            val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
+            send("/devices/heartbeat", "POST", key, JSONObject())
+            val response = send("/devices/usage-report", "POST", key,
+                JSONObject().put("reportDate", date).put("totalMinutes", minutes))
+            if (response in 200..299) Result.success() else if (response >= 500) Result.retry() else Result.failure()
+        } catch (_: Exception) {
+            Result.retry()
+        }
+    }
+
+    private fun hasUsageAccess(): Boolean {
+        val appOps = applicationContext.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        return appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(),
+            applicationContext.packageName) == AppOpsManager.MODE_ALLOWED
+    }
+
+    private fun readDeviceKey(prefs: android.content.SharedPreferences): String {
+        val encrypted = prefs.getString("enc", null) ?: error("Missing encrypted device key")
+        val iv = prefs.getString("iv", null) ?: error("Missing IV")
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val secret = store.getKey("fg_device_key_v1", null) as javax.crypto.SecretKey
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
+        return String(cipher.doFinal(Base64.decode(encrypted, Base64.NO_WRAP)), Charsets.UTF_8)
+    }
+
+    private fun send(path: String, method: String, key: String, body: JSONObject): Int {
+        val base = BuildConfig.API_BASE_URL.trimEnd('/')
+        require(base.startsWith("https://") && !base.contains("example.invalid")) { "API endpoint must use HTTPS" }
+        val connection = (URL(base + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 12000
+            readTimeout = 15000
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("X-Device-Key", key)
+            if (method != "GET") {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
+        }
+        if (method != "GET") connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        val status = connection.responseCode
+        (if (status in 200..299) connection.inputStream else connection.errorStream)?.close()
+        connection.disconnect()
+        return status
+    }
+}
