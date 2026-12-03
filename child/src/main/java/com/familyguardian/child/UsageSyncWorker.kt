@@ -23,9 +23,9 @@ import java.security.KeyStore
 class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): ListenableWorker.Result {
         val prefs = getApplicationContext().getSharedPreferences("device_identity", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("paired", false)) return Result.success()
-        val key = try { readDeviceKey(prefs) } catch (_: Exception) { return Result.failure() }
-        if (!hasUsageAccess()) return Result.success()
+        if (!prefs.getBoolean("paired", false)) return ListenableWorker.Result.success()
+        val key = try { readDeviceKey(prefs) } catch (_: Exception) { return ListenableWorker.Result.failure() }
+        if (!hasUsageAccess()) return ListenableWorker.Result.success()
         return try {
             val now = System.currentTimeMillis()
             val start = Calendar.getInstance().apply {
@@ -40,9 +40,9 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(conte
             send("/devices/heartbeat", "POST", key, JSONObject())
             val response = send("/devices/usage-report", "POST", key,
                 JSONObject().put("reportDate", date).put("totalMinutes", minutes))
-            if (response in 200..299) Result.success() else if (response >= 500) Result.retry() else Result.failure()
+            if (response in 200..299) ListenableWorker.Result.success() else if (response >= 500) ListenableWorker.Result.retry() else ListenableWorker.Result.failure()
         } catch (_: Exception) {
-            Result.retry()
+            ListenableWorker.Result.retry()
         }
     }
 
