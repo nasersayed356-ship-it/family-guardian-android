@@ -56,8 +56,14 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(conte
             if (!prefs.getBoolean("paired", false) || !prefs.getBoolean("usage_sync_enabled", false)) {
                 return ListenableWorker.Result.success()
             }
-            val dailyLimit = policy.optJSONObject("policy")?.optInt("daily_limit_minutes", 120) ?: 120
-            if (dailyLimit > 0 && minutes >= dailyLimit) notifyLimitReached(date, minutes, dailyLimit)
+            val policyData = policy.optJSONObject("policy")
+            val dailyLimit = policyData?.optInt("daily_limit_minutes", 120) ?: 120
+            val quietStart = policyData?.optString("quiet_start")?.takeIf { it.isNotBlank() && it != "null" }
+            val quietEnd = policyData?.optString("quiet_end")?.takeIf { it.isNotBlank() && it != "null" }
+            if (dailyLimit > 0 && minutes >= dailyLimit &&
+                !isWithinQuietHours(java.time.LocalTime.now(), quietStart, quietEnd)) {
+                notifyLimitReached(date, minutes, dailyLimit)
+            }
             if (!prefs.getBoolean("paired", false) || !prefs.getBoolean("usage_sync_enabled", false)) {
                 return ListenableWorker.Result.success()
             }
