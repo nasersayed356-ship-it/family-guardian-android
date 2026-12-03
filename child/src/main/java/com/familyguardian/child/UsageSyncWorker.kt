@@ -48,7 +48,7 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(conte
             }
             val heartbeat = send("/devices/heartbeat", "POST", key, JSONObject())
             if (heartbeat == 401) return deactivateRevokedDevice(prefs)
-            if (heartbeat !in 200..299) return if (heartbeat >= 500) ListenableWorker.Result.retry() else ListenableWorker.Result.failure()
+            if (heartbeat !in 200..299) return if (shouldRetryHttpStatus(heartbeat)) ListenableWorker.Result.retry() else ListenableWorker.Result.failure()
             if (!prefs.getBoolean("paired", false) || !prefs.getBoolean("usage_sync_enabled", false)) {
                 return ListenableWorker.Result.success()
             }
@@ -64,10 +64,11 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(conte
             val response = send("/devices/usage-report", "POST", key,
                 JSONObject().put("reportDate", date).put("totalMinutes", minutes))
             if (response == 401) return deactivateRevokedDevice(prefs)
-            if (response in 200..299) ListenableWorker.Result.success() else if (response >= 500) ListenableWorker.Result.retry() else ListenableWorker.Result.failure()
+            if (response in 200..299) ListenableWorker.Result.success() else if (shouldRetryHttpStatus(response)) ListenableWorker.Result.retry() else ListenableWorker.Result.failure()
         } catch (e: HttpStatusException) {
             if (e.statusCode == 401) deactivateRevokedDevice(prefs)
-            else ListenableWorker.Result.retry()
+            else if (shouldRetryHttpStatus(e.statusCode)) ListenableWorker.Result.retry()
+            else ListenableWorker.Result.failure()
         } catch (_: Exception) {
             ListenableWorker.Result.retry()
         }
