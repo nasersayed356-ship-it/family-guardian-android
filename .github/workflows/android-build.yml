@@ -65,7 +65,7 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Build parent and child APKs
-        run: gradle --no-daemon "-PAPI_BASE_URL=$API_BASE_URL" :parent:assembleDebug :child:assembleDebug
+        run: gradle --no-daemon "-PAPI_BASE_URL=$API_BASE_URL" :child:testDebugUnitTest :parent:assembleDebug :child:assembleDebug
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
