@@ -44,3 +44,8 @@
 5. اضبط GitHub Actions Repository Variable باسم `API_BASE_URL` على عنوان HTTPS العام.
 6. أعد تشغيل Workflow، ثم اختبر التسجيل والربط والنبض والتقارير وإلغاء الربط من جهازين فعليين.
 
+
+## قرار هندسي لمسار فرض القيود
+- أضيف المستند `APP_ENFORCEMENT_DESIGN_AR.md` لتوضيح الفرق بين Device Owner وAccessibilityService وUsageStatsManager، ومخاطر الصلاحيات ومتطلبات الموافقة والاختبار.
+- لم تتم إضافة خدمة حظر بعد؛ القرار يتوقف على قناة التوزيع وما إذا كانت الأجهزة عائلية عادية أم أجهزة مُدارة بالكامل. هذا يمنع إدخال صلاحية حساسة قبل التأكد من ملاءمتها للنشر والاستخدام.
+- رابط التصميم: https://github.com/nasersayed356-ship-it/family-guardian-android/blob/main/APP_ENFORCEMENT_DESIGN_AR.md
