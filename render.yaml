@@ -1,0 +1,35 @@
+# Render Blueprint for Family Guardian.
+# Paid plans are intentional: production data must not depend on an expiring free database.
+services:
+  - type: web
+    name: family-guardian-api
+    runtime: docker
+    region: frankfurt
+    plan: 0.5c-512mb
+    dockerfilePath: ./api/Dockerfile
+    dockerContext: ./api
+    healthCheckPath: /health
+    maxShutdownDelaySeconds: 30
+    preDeployCommand: node src/migrate.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: family-guardian-db
+          property: connectionString
+      - key: DATABASE_SSL
+        value: "false"
+      - key: JWT_SECRET
+        generateValue: true
+
+databases:
+  - name: family-guardian-db
+    region: frankfurt
+    plan: 0.1c-256mb
+    postgresMajorVersion: "16"
+    databaseName: family_guardian
+    user: family_guardian
+    ipAllowList: []
