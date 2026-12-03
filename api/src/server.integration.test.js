@@ -95,9 +95,13 @@ test('PostgreSQL API lifecycle: registration, pairing, ownership, reports, revoc
     const reportDate = new Date().toISOString().slice(0,10);
     const report = await request('/devices/usage-report',{method:'POST',deviceKey,body:{reportDate,totalMinutes:42}});
     assert.equal(report.status,200);
+    // Retrying the same device/date must update one row, never create duplicates.
+    const repeatedReport = await request('/devices/usage-report',{method:'POST',deviceKey,body:{reportDate,totalMinutes:73}});
+    assert.equal(repeatedReport.status,200);
     const reports = await request(`/families/${familyId}/devices/${deviceId}/usage`,{token:ownerToken});
     assert.equal(reports.status,200);
-    assert.equal(reports.data.reports[0].total_minutes,42);
+    assert.equal(reports.data.reports.length,1);
+    assert.equal(reports.data.reports[0].total_minutes,73);
 
     const other = await request('/auth/register',{method:'POST',body:{email:`other-${suffix}@example.test`,password}});
     assert.equal(other.status,201);
