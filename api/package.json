@@ -1,0 +1,1 @@
+{"name":"family-guardian-api","version":"0.1.0","private":true,"type":"module","scripts":{"start":"node src/server.js"},"dependencies":{"@fastify/helmet":"^12.1.0","@fastify/rate-limit":"^10.2.1","dotenv":"^16.4.7","fastify":"^5.2.1","jose":"^5.9.6","pg":"^8.13.1"}}
