@@ -178,6 +178,9 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : Worker(conte
 
     private fun deactivateRevokedDevice(prefs: android.content.SharedPreferences): ListenableWorker.Result {
         prefs.edit().putBoolean("paired", false).putBoolean("usage_sync_enabled", false).apply()
+        // A revoked device must not keep waking up on the periodic schedule.
+        androidx.work.WorkManager.getInstance(applicationContext)
+            .cancelUniqueWork("family_guardian_usage_sync")
         return ListenableWorker.Result.success()
     }
 
