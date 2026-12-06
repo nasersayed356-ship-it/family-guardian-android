@@ -7,7 +7,7 @@ import {createHash,randomBytes,scrypt as scryptCb,timingSafeEqual} from 'node:cr
 import {promisify} from 'node:util';
 import {SignJWT,jwtVerify} from 'jose';
 import {validatePolicy} from './policy.js';
-const {Pool}=pg; const app=Fastify({logger:true,bodyLimit:16384});
+const {Pool}=pg; const app=Fastify({logger:true,bodyLimit:16384,trustProxy:1});
 const pool=new Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.DATABASE_SSL==='true'?{rejectUnauthorized:true}:undefined});
 if(!process.env.JWT_SECRET||Buffer.byteLength(process.env.JWT_SECRET)<32) throw new Error('JWT_SECRET must be at least 32 bytes');
 const secret=new TextEncoder().encode(process.env.JWT_SECRET),scrypt=promisify(scryptCb),hash=v=>createHash('sha256').update(v).digest('hex');
